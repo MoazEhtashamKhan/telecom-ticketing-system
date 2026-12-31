@@ -104,3 +104,45 @@ BEGIN
 	COMMIT TRANSACTION;
 END;
 GO
+
+CREATE OR ALTER PROCEDURE changeTicketStatus
+	@ticketId INT,
+	@newStatus VARCHAR(20)
+AS
+BEGIN
+	SET NOCOUNT ON;
+	SET XACT_ABORT ON;
+
+	DECLARE @currentStatus VARCHAR(20);
+
+	SELECT @currentStatus = status
+	FROM tickets
+	WHERE ticketId = @ticketId;
+
+	IF @currentStatus IS NULL
+		THROW 50002, 'Ticket does not exist', 1;
+
+	-- Moving from open to assigned is done only by assignTicket.
+	IF @newStatus IS NULL OR NOT (
+		(@currentStatus = 'assigned' AND @newStatus = 'inProgress')
+		OR (@currentStatus = 'inProgress' AND @newStatus = 'resolved')
+		OR (@currentStatus = 'resolved' AND @newStatus = 'closed')
+		OR (@currentStatus = 'resolved' AND @newStatus = 'inProgress')
+	)
+		THROW 50007, 'This status change is not allowed', 1;
+
+	UPDATE tickets
+	SET status = @newStatus,
+		resolvedAt = CASE
+			WHEN @newStatus = 'resolved' THEN SYSUTCDATETIME()
+			WHEN @newStatus = 'closed' THEN resolvedAt
+			ELSE NULL
+		END
+	WHERE ticketId = @ticketId
+		AND status = @currentStatus;
+
+	-- No row is updated if someone else changed the status after it was read above.
+	IF @@ROWCOUNT = 0
+		THROW 50008, 'Ticket status changed in the meantime. Try again.', 1;
+END;
+GO
