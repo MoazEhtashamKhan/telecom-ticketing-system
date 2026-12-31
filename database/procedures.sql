@@ -146,3 +146,25 @@ BEGIN
 		THROW 50008, 'Ticket status changed in the meantime. Try again.', 1;
 END;
 GO
+
+CREATE OR ALTER PROCEDURE escalateOverdueTickets
+AS
+BEGIN
+	SET NOCOUNT ON;
+	SET XACT_ABORT ON;
+
+	DECLARE @now DATETIME2(0) = SYSUTCDATETIME();
+
+	UPDATE tickets
+	SET isSlaBreached = 1,
+		priority = CASE
+			WHEN resolvedAt IS NOT NULL THEN priority
+			WHEN priority = 'low' THEN 'medium'
+			WHEN priority = 'medium' THEN 'high'
+			WHEN priority = 'high' THEN 'critical'
+			ELSE priority
+		END
+	WHERE isSlaBreached = 0
+		AND COALESCE(resolvedAt, @now) > dueAt;
+END;
+GO
